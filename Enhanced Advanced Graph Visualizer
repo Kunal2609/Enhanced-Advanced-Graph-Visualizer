@@ -1,0 +1,750 @@
+#!/usr/bin/env python3
+"""
+Enhanced Advanced Graph Visualizer
+A comprehensive, production-ready tool for creating stunning network graphs
+with advanced analytics, interactive features, and professional styling
+"""
+
+import networkx as nx
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from matplotlib.colors import LinearSegmentedColormap, to_rgba
+import matplotlib.animation as animation
+from matplotlib.widgets import Slider, Button
+import numpy as np
+import pandas as pd
+from typing import List, Tuple, Dict, Optional, Union, Any, Callable
+import json
+import warnings
+from pathlib import Path
+from dataclasses import dataclass
+from abc import ABC, abstractmethod
+import seaborn as sns
+from datetime import datetime
+
+warnings.filterwarnings('ignore')
+
+@dataclass
+class GraphTheme:
+    """Theme configuration for graph visualization."""
+    name: str
+    bg_color: str
+    node_color: str
+    node_border: str
+    edge_color: str
+    label_color: str
+    edge_label_color: str
+    title_color: str
+    accent_color: str = None
+    gradient_colors: List[str] = None
+    
+    def __post_init__(self):
+        if self.accent_color is None:
+            self.accent_color = self.node_color
+        if self.gradient_colors is None:
+            self.gradient_colors = [self.node_color, self.accent_color]
+
+class GraphAnalyzer:
+    """Advanced graph analysis and metrics calculation."""
+    
+    @staticmethod
+    def calculate_all_metrics(graph: nx.Graph) -> Dict[str, Dict]:
+        """Calculate comprehensive graph metrics."""
+        metrics = {}
+        
+        if len(graph.nodes()) == 0:
+            return metrics
+        
+        try:
+            # Basic metrics
+            metrics['degree'] = dict(graph.degree())
+            metrics['weighted_degree'] = dict(graph.degree(weight='weight'))
+            
+            # Centrality measures
+            metrics['betweenness'] = nx.betweenness_centrality(graph, weight='weight')
+            metrics['closeness'] = nx.closeness_centrality(graph, distance='weight')
+            metrics['eigenvector'] = nx.eigenvector_centrality(graph, max_iter=1000, weight='weight')
+            metrics['pagerank'] = nx.pagerank(graph, weight='weight')
+            
+            # Additional centralities for connected components
+            if nx.is_connected(graph) or isinstance(graph, nx.DiGraph):
+                metrics['harmonic'] = nx.harmonic_centrality(graph, distance='weight')
+                metrics['katz'] = nx.katz_centrality(graph, max_iter=1000, weight='weight')
+                
+            # Clustering
+            metrics['clustering'] = nx.clustering(graph, weight='weight')
+            
+            # Local efficiency
+            metrics['local_efficiency'] = {node: nx.local_efficiency(graph.subgraph([node] + list(graph.neighbors(node))))
+                                         for node in graph.nodes()}
+            
+        except Exception as e:
+            print(f"Warning: Some metrics couldn't be calculated: {e}")
+            # Fallback for problematic graphs
+            metrics['degree'] = dict(graph.degree())
+            for metric in ['betweenness', 'closeness', 'eigenvector', 'pagerank', 'clustering']:
+                metrics[metric] = {node: 0.5 for node in graph.nodes()}
+        
+        return metrics
+    
+    @staticmethod
+    def detect_communities(graph: nx.Graph) -> Dict[str, int]:
+        """Detect communities using multiple algorithms."""
+        try:
+            # Greedy modularity communities
+            communities = nx.greedy_modularity_communities(graph, weight='weight')
+            community_map = {}
+            for i, community in enumerate(communities):
+                for node in community:
+                    community_map[node] = i
+            return community_map
+        except:
+            return {node: 0 for node in graph.nodes()}
+    
+    @staticmethod
+    def find_critical_nodes(graph: nx.Graph, top_k: int = 5) -> Dict[str, List]:
+        """Identify critical nodes based on various metrics."""
+        metrics = GraphAnalyzer.calculate_all_metrics(graph)
+        critical = {}
+        
+        for metric_name, values in metrics.items():
+            if isinstance(values, dict):
+                sorted_nodes = sorted(values.items(), key=lambda x: x[1], reverse=True)
+                critical[metric_name] = [node for node, _ in sorted_nodes[:top_k]]
+        
+        return critical
+
+class ThemeManager:
+    """Manages graph visualization themes."""
+    
+    def __init__(self):
+        self.themes = {
+            'ocean': GraphTheme(
+                name='ocean',
+                bg_color='#f8fafc',
+                node_color='#3b82f6',
+                node_border='#1e40af',
+                edge_color='#64748b',
+                label_color='white',
+                edge_label_color='#374151',
+                title_color='#1e293b',
+                accent_color='#06b6d4',
+                gradient_colors=['#3b82f6', '#06b6d4', '#8b5cf6']
+            ),
+            'sunset': GraphTheme(
+                name='sunset',
+                bg_color='#fef3c7',
+                node_color='#f59e0b',
+                node_border='#d97706',
+                edge_color='#ef4444',
+                label_color='white',
+                edge_label_color='#7c2d12',
+                title_color='#92400e',
+                gradient_colors=['#f59e0b', '#ef4444', '#ec4899']
+            ),
+            'forest': GraphTheme(
+                name='forest',
+                bg_color='#f0fdf4',
+                node_color='#22c55e',
+                node_border='#16a34a',
+                edge_color='#65a30d',
+                label_color='white',
+                edge_label_color='#365314',
+                title_color='#166534',
+                gradient_colors=['#22c55e', '#65a30d', '#059669']
+            ),
+            'cyberpunk': GraphTheme(
+                name='cyberpunk',
+                bg_color='#0c0c0c',
+                node_color='#ff00ff',
+                node_border='#00ffff',
+                edge_color='#00ff00',
+                label_color='#ffffff',
+                edge_label_color='#ffff00',
+                title_color='#00ffff',
+                gradient_colors=['#ff00ff', '#00ffff', '#00ff00']
+            ),
+            'elegant': GraphTheme(
+                name='elegant',
+                bg_color='#fafafa',
+                node_color='#2c3e50',
+                node_border='#34495e',
+                edge_color='#95a5a6',
+                label_color='white',
+                edge_label_color='#2c3e50',
+                title_color='#2c3e50',
+                gradient_colors=['#2c3e50', '#34495e', '#7f8c8d']
+            ),
+            'pastel': GraphTheme(
+                name='pastel',
+                bg_color='#fefefe',
+                node_color='#ff9999',
+                node_border='#ff6b6b',
+                edge_color='#74b9ff',
+                label_color='white',
+                edge_label_color='#2d3436',
+                title_color='#2d3436',
+                gradient_colors=['#ff9999', '#74b9ff', '#a29bfe']
+            ),
+            'monochrome': GraphTheme(
+                name='monochrome',
+                bg_color='#ffffff',
+                node_color='#333333',
+                node_border='#111111',
+                edge_color='#666666',
+                label_color='white',
+                edge_label_color='#000000',
+                title_color='#000000',
+                gradient_colors=['#333333', '#666666', '#999999']
+            )
+        }
+    
+    def get_theme(self, name: str) -> GraphTheme:
+        """Get theme by name."""
+        return self.themes.get(name, self.themes['ocean'])
+    
+    def add_custom_theme(self, theme: GraphTheme):
+        """Add a custom theme."""
+        self.themes[theme.name] = theme
+    
+    def list_themes(self) -> List[str]:
+        """Get list of available themes."""
+        return list(self.themes.keys())
+
+class LayoutManager:
+    """Manages graph layout algorithms with advanced options."""
+    
+    @staticmethod
+    def get_layout(graph: nx.Graph, layout_type: str, **kwargs) -> Dict:
+        """Get node positions using specified layout algorithm."""
+        
+        layout_configs = {
+            'spring': {
+                'func': nx.spring_layout,
+                'default_params': {'k': 3, 'iterations': 100, 'seed': 42}
+            },
+            'force_atlas': {
+                'func': nx.spring_layout,
+                'default_params': {'k': 5, 'iterations': 200, 'seed': 42}
+            },
+            'circular': {
+                'func': nx.circular_layout,
+                'default_params': {}
+            },
+            'kamada_kawai': {
+                'func': nx.kamada_kawai_layout,
+                'default_params': {}
+            },
+            'shell': {
+                'func': nx.shell_layout,
+                'default_params': {}
+            },
+            'spectral': {
+                'func': nx.spectral_layout,
+                'default_params': {}
+            },
+            'planar': {
+                'func': nx.planar_layout,
+                'default_params': {}
+            },
+            'bipartite': {
+                'func': lambda g, **kw: nx.bipartite_layout(g, nx.bipartite.sets(g)[0], **kw) if nx.is_bipartite(g) else nx.spring_layout(g, **kw),
+                'default_params': {'align': 'horizontal'}
+            }
+        }
+        
+        if layout_type not in layout_configs:
+            layout_type = 'spring'
+        
+        config = layout_configs[layout_type]
+        params = {**config['default_params'], **kwargs}
+        
+        try:
+            return config['func'](graph, **params)
+        except Exception as e:
+            print(f"Warning: {layout_type} layout failed: {e}. Using spring layout.")
+            return nx.spring_layout(graph, seed=42)
+
+class EnhancedGraphVisualizer:
+    """Enhanced graph visualizer with advanced features and professional styling."""
+    
+    def __init__(self, figsize: Tuple[int, int] = (14, 10), dpi: int = 300):
+        """Initialize the enhanced visualizer."""
+        self.figsize = figsize
+        self.dpi = dpi
+        self.graph = nx.Graph()
+        self.pos = None
+        self.metrics = {}
+        self.communities = {}
+        
+        self.theme_manager = ThemeManager()
+        self.current_theme = 'ocean'
+        self.layout_manager = LayoutManager()
+        
+        # Visualization settings
+        self.settings = {
+            'node_size_range': (500, 2500),
+            'edge_width_range': (0.5, 5.0),
+            'font_size_range': (8, 16),
+            'alpha_nodes': 0.9,
+            'alpha_edges': 0.7,
+            'show_shadows': True,
+            'curved_edges': False,
+            'arrow_size': 20,
+            'legend_position': 'upper right'
+        }
+        
+        # Animation settings
+        self.animation_frames = []
+        self.current_frame = 0
+    
+    def load_from_file(self, filepath: str, format_type: str = 'auto') -> 'EnhancedGraphVisualizer':
+        """Load graph from various file formats."""
+        path = Path(filepath)
+        
+        if format_type == 'auto':
+            format_type = path.suffix.lower()
+        
+        try:
+            if format_type in ['.csv', '.tsv']:
+                df = pd.read_csv(filepath, sep=',' if format_type == '.csv' else '\t')
+                edges = [(row[0], row[1], row[2] if len(row) > 2 else 1) 
+                        for _, row in df.iterrows()]
+                self.load_edges(edges)
+            
+            elif format_type in ['.json']:
+                with open(filepath, 'r') as f:
+                    data = json.load(f)
+                self.graph = nx.node_link_graph(data)
+            
+            elif format_type in ['.gml']:
+                self.graph = nx.read_gml(filepath)
+            
+            elif format_type in ['.graphml']:
+                self.graph = nx.read_graphml(filepath)
+            
+            else:
+                raise ValueError(f"Unsupported format: {format_type}")
+                
+        except Exception as e:
+            print(f"Error loading file: {e}")
+            
+        return self
+    
+    def load_edges(self, edges: List[Tuple], directed: bool = False, 
+                   node_attributes: Optional[Dict] = None,
+                   edge_attributes: Optional[Dict] = None) -> 'EnhancedGraphVisualizer':
+        """Load edges with optional attributes."""
+        self.graph = nx.DiGraph() if directed else nx.Graph()
+        
+        # Add edges
+        for edge in edges:
+            if len(edge) >= 2:
+                u, v = edge[0], edge[1]
+                weight = edge[2] if len(edge) > 2 else 1
+                attrs = edge[3] if len(edge) > 3 else {}
+                self.graph.add_edge(u, v, weight=weight, **attrs)
+        
+        # Add node attributes
+        if node_attributes:
+            nx.set_node_attributes(self.graph, node_attributes)
+        
+        # Add edge attributes
+        if edge_attributes:
+            nx.set_edge_attributes(self.graph, edge_attributes)
+        
+        # Calculate metrics and communities
+        self._update_analysis()
+        return self
+    
+    def _update_analysis(self):
+        """Update graph analysis."""
+        if len(self.graph.nodes()) > 0:
+            self.metrics = GraphAnalyzer.calculate_all_metrics(self.graph)
+            self.communities = GraphAnalyzer.detect_communities(self.graph)
+    
+    def set_theme(self, theme: str) -> 'EnhancedGraphVisualizer':
+        """Set visualization theme."""
+        if theme in self.theme_manager.list_themes():
+            self.current_theme = theme
+        else:
+            print(f"Theme '{theme}' not found. Available: {self.theme_manager.list_themes()}")
+        return self
+    
+    def set_layout(self, layout_type: str = 'spring', **kwargs) -> 'EnhancedGraphVisualizer':
+        """Set layout algorithm."""
+        self.pos = self.layout_manager.get_layout(self.graph, layout_type, **kwargs)
+        return self
+    
+    def customize_settings(self, **settings) -> 'EnhancedGraphVisualizer':
+        """Customize visualization settings."""
+        self.settings.update(settings)
+        return self
+    
+    def _calculate_node_sizes(self, metric: Optional[str] = None) -> List[float]:
+        """Calculate node sizes based on metric."""
+        if not metric or metric not in self.metrics:
+            return [1200] * len(self.graph.nodes())
+        
+        values = list(self.metrics[metric].values())
+        if max(values) == min(values):
+            return [1200] * len(self.graph.nodes())
+        
+        min_val, max_val = min(values), max(values)
+        min_size, max_size = self.settings['node_size_range']
+        
+        return [(v - min_val) / (max_val - min_val) * (max_size - min_size) + min_size 
+                for v in values]
+    
+    def _calculate_node_colors(self, metric: Optional[str] = None) -> Union[List[str], np.ndarray]:
+        """Calculate node colors based on metric."""
+        theme = self.theme_manager.get_theme(self.current_theme)
+        
+        if metric == 'community':
+            colors = plt.cm.Set3(np.array(list(self.communities.values())) / max(self.communities.values()))
+            return colors
+        
+        if not metric or metric not in self.metrics:
+            return [theme.node_color] * len(self.graph.nodes())
+        
+        values = list(self.metrics[metric].values())
+        if max(values) == min(values):
+            return [theme.node_color] * len(self.graph.nodes())
+        
+        # Create custom colormap from theme gradient
+        custom_cmap = LinearSegmentedColormap.from_list(
+            f"custom_{theme.name}", 
+            theme.gradient_colors
+        )
+        
+        min_val, max_val = min(values), max(values)
+        norm_values = [(v - min_val) / (max_val - min_val) for v in values]
+        
+        return custom_cmap(norm_values)
+    
+    def _calculate_edge_widths(self) -> List[float]:
+        """Calculate edge widths based on weights."""
+        if not self.graph.edges():
+            return []
+        
+        weights = [self.graph[u][v].get('weight', 1) for u, v in self.graph.edges()]
+        min_weight, max_weight = min(weights), max(weights)
+        min_width, max_width = self.settings['edge_width_range']
+        
+        if max_weight == min_weight:
+            return [2.0] * len(weights)
+        
+        return [(w - min_weight) / (max_weight - min_weight) * (max_width - min_width) + min_width 
+                for w in weights]
+    
+    def draw(self, 
+             title: str = "Enhanced Network Graph",
+             subtitle: str = None,
+             show_weights: bool = True,
+             show_labels: bool = True,
+             node_size_metric: Optional[str] = None,
+             node_color_metric: Optional[str] = None,
+             save_path: Optional[str] = None,
+             show_stats: bool = True,
+             show_legend: bool = True,
+             highlight_nodes: Optional[List] = None,
+             **kwargs) -> 'EnhancedGraphVisualizer':
+        """Draw enhanced graph with professional styling."""
+        
+        if self.pos is None:
+            self.set_layout()
+        
+        theme = self.theme_manager.get_theme(self.current_theme)
+        
+        # Create figure with advanced styling
+        fig, ax = plt.subplots(figsize=self.figsize, dpi=self.dpi)
+        fig.patch.set_facecolor(theme.bg_color)
+        ax.set_facecolor(theme.bg_color)
+        
+        # Calculate visual properties
+        node_sizes = self._calculate_node_sizes(node_size_metric)
+        node_colors = self._calculate_node_colors(node_color_metric)
+        edge_widths = self._calculate_edge_widths()
+        
+        # Draw edges with enhanced styling
+        if self.graph.edges() and edge_widths:
+            if self.settings['curved_edges'] and isinstance(self.graph, nx.DiGraph):
+                # Curved edges for directed graphs
+                for (u, v), width in zip(self.graph.edges(), edge_widths):
+                    self._draw_curved_edge(ax, u, v, width, theme)
+            else:
+                # Standard edges
+                nx.draw_networkx_edges(
+                    self.graph, self.pos,
+                    width=edge_widths,
+                    edge_color=theme.edge_color,
+                    alpha=self.settings['alpha_edges'],
+                    arrows=isinstance(self.graph, nx.DiGraph),
+                    arrowsize=self.settings['arrow_size'],
+                    arrowstyle='->',
+                    ax=ax
+                )
+        
+        # Draw shadows if enabled
+        if self.settings['show_shadows']:
+            shadow_offset = np.array([[2, -2]]) * (self.figsize[0] / 100)
+            shadow_pos = {node: np.array(pos) + shadow_offset[0] 
+                         for node, pos in self.pos.items()}
+            nx.draw_networkx_nodes(
+                self.graph, shadow_pos,
+                node_size=[s * 1.1 for s in node_sizes],
+                node_color='black',
+                alpha=0.1,
+                ax=ax
+            )
+        
+        # Draw nodes with enhanced styling
+        nodes = nx.draw_networkx_nodes(
+            self.graph, self.pos,
+            node_size=node_sizes,
+            node_color=node_colors,
+            edgecolors=theme.node_border,
+            linewidths=3,
+            alpha=self.settings['alpha_nodes'],
+            ax=ax
+        )
+        
+        # Highlight specific nodes
+        if highlight_nodes:
+            highlight_pos = {node: self.pos[node] for node in highlight_nodes if node in self.pos}
+            highlight_sizes = [node_sizes[i] for i, node in enumerate(self.graph.nodes()) 
+                             if node in highlight_nodes]
+            
+            nx.draw_networkx_nodes(
+                self.graph.subgraph(highlight_nodes), highlight_pos,
+                node_size=[s * 1.3 for s in highlight_sizes],
+                node_color='none',
+                edgecolors='red',
+                linewidths=5,
+                alpha=0.8,
+                ax=ax
+            )
+        
+        # Draw labels with improved styling
+        if show_labels:
+            label_font_size = np.interp(len(self.graph.nodes()), 
+                                      [5, 50], self.settings['font_size_range'])
+            nx.draw_networkx_labels(
+                self.graph, self.pos,
+                font_size=int(label_font_size),
+                font_color=theme.label_color,
+                font_weight='bold',
+                font_family='sans-serif',
+                ax=ax
+            )
+        
+        # Draw edge labels (weights)
+        if show_weights and self.graph.edges():
+            edge_labels = {(u, v): f"{self.graph[u][v].get('weight', 1):.1f}" 
+                          for u, v in self.graph.edges()}
+            nx.draw_networkx_edge_labels(
+                self.graph, self.pos,
+                edge_labels=edge_labels,
+                font_size=9,
+                font_color=theme.edge_label_color,
+                font_weight='bold',
+                bbox=dict(boxstyle='round,pad=0.2', 
+                         facecolor='white', 
+                         alpha=0.9, 
+                         edgecolor=theme.node_border),
+                ax=ax
+            )
+        
+        # Enhanced title with subtitle
+        title_text = title
+        if subtitle:
+            title_text += f"\n{subtitle}"
+        
+        ax.text(0.5, 0.95, title_text, transform=ax.transAxes,
+               ha='center', va='top', fontsize=18, fontweight='bold',
+               color=theme.title_color, 
+               bbox=dict(boxstyle='round,pad=0.5', 
+                        facecolor=theme.bg_color, 
+                        alpha=0.9,
+                        edgecolor=theme.accent_color))
+        
+        # Enhanced statistics panel
+        if show_stats and len(self.graph.nodes()) > 0:
+            stats = self._generate_stats_text()
+            ax.text(0.02, 0.98, stats, transform=ax.transAxes,
+                   ha='left', va='top', fontsize=10,
+                   bbox=dict(boxstyle='round,pad=0.5',
+                            facecolor='white',
+                            alpha=0.95,
+                            edgecolor=theme.node_border),
+                   color=theme.title_color)
+        
+        # Add legend for metrics
+        if show_legend and (node_size_metric or node_color_metric):
+            self._add_legend(ax, node_size_metric, node_color_metric, theme)
+        
+        # Add timestamp
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+        ax.text(0.98, 0.02, f"Generated: {timestamp}", 
+               transform=ax.transAxes, ha='right', va='bottom',
+               fontsize=8, alpha=0.7, color=theme.title_color)
+        
+        # Final styling
+        ax.set_aspect('equal')
+        ax.axis('off')
+        plt.tight_layout()
+        
+        # Save with enhanced options
+        if save_path:
+            plt.savefig(save_path, dpi=self.dpi, bbox_inches='tight',
+                       facecolor=theme.bg_color, edgecolor='none',
+                       format='png', optimize=True)
+            print(f"✅ Enhanced graph saved to {save_path}")
+        
+        return self
+    
+    def _draw_curved_edge(self, ax, u, v, width, theme):
+        """Draw a curved edge between two nodes."""
+        pos_u, pos_v = self.pos[u], self.pos[v]
+        
+        # Calculate control point for curve
+        mid_point = (pos_u + pos_v) / 2
+        normal = np.array([-(pos_v[1] - pos_u[1]), pos_v[0] - pos_u[0]])
+        normal = normal / np.linalg.norm(normal) * 0.1
+        control_point = mid_point + normal
+        
+        # Create curved path
+        arc = patches.FancyArrowPatch(
+            pos_u, pos_v,
+            connectionstyle="arc3,rad=0.1",
+            arrowstyle='->',
+            mutation_scale=width * 5,
+            linewidth=width,
+            color=theme.edge_color,
+            alpha=self.settings['alpha_edges']
+        )
+        ax.add_patch(arc)
+    
+    def _generate_stats_text(self) -> str:
+        """Generate comprehensive statistics text."""
+        stats = []
+        stats.append(f"Nodes: {len(self.graph.nodes())}")
+        stats.append(f"Edges: {len(self.graph.edges())}")
+        
+        if len(self.graph.nodes()) > 1:
+            density = nx.density(self.graph)
+            stats.append(f"Density: {density:.3f}")
+            
+            if len(self.graph.nodes()) > 0:
+                avg_degree = sum(dict(self.graph.degree()).values()) / len(self.graph.nodes())
+                stats.append(f"Avg Degree: {avg_degree:.1f}")
+            
+            # Community info
+            if self.communities:
+                num_communities = len(set(self.communities.values()))
+                stats.append(f"Communities: {num_communities}")
+            
+            # Connectivity
+            if isinstance(self.graph, nx.Graph):
+                is_connected = nx.is_connected(self.graph)
+                stats.append(f"Connected: {'Yes' if is_connected else 'No'}")
+                if is_connected:
+                    try:
+                        diameter = nx.diameter(self.graph)
+                        stats.append(f"Diameter: {diameter}")
+                    except:
+                        pass
+        
+        return "\n".join(stats)
+    
+    def _add_legend(self, ax, size_metric, color_metric, theme):
+        """Add legend for node metrics."""
+        legend_elements = []
+        
+        if size_metric and size_metric in self.metrics:
+            legend_elements.append(
+                plt.Line2D([0], [0], marker='o', color='w', 
+                          markerfacecolor=theme.node_color,
+                          markersize=10, label=f'Size: {size_metric}')
+            )
+        
+        if color_metric and color_metric in self.metrics:
+            legend_elements.append(
+                plt.Line2D([0], [0], marker='s', color='w',
+                          markerfacecolor=theme.accent_color,
+                          markersize=10, label=f'Color: {color_metric}')
+            )
+        
+        if legend_elements:
+            ax.legend(handles=legend_elements, 
+                     loc=self.settings['legend_position'],
+                     framealpha=0.9,
+                     facecolor='white',
+                     edgecolor=theme.node_border)
+    
+    def show(self):
+        """Display the graph."""
+        plt.show()
+    
+    def create_animation(self, layouts: List[str], frames_per_layout: int = 30) -> 'EnhancedGraphVisualizer':
+        """Create animated transition between layouts."""
+        original_pos = self.pos.copy() if self.pos else None
+        
+        # Generate all positions
+        all_positions = []
+        for layout in layouts:
+            pos = self.layout_manager.get_layout(self.graph, layout)
+            all_positions.append(pos)
+        
+        # Interpolate between layouts
+        self.animation_frames = []
+        for i in range(len(all_positions) - 1):
+            pos1, pos2 = all_positions[i], all_positions[i + 1]
+            
+            for frame in range(frames_per_layout):
+                t = frame / (frames_per_layout - 1)
+                interpolated_pos = {}
+                
+                for node in self.graph.nodes():
+                    p1, p2 = pos1[node], pos2[node]
+                    interpolated_pos[node] = (1 - t) * np.array(p1) + t * np.array(p2)
+                
+                self.animation_frames.append(interpolated_pos)
+        
+        # Restore original position
+        if original_pos:
+            self.pos = original_pos
+        
+        return self
+    
+    def export_analysis(self, filepath: str = None) -> Dict:
+        """Export comprehensive graph analysis."""
+        analysis = {
+            'basic_info': {
+                'nodes': len(self.graph.nodes()),
+                'edges': len(self.graph.edges()),
+                'is_directed': isinstance(self.graph, nx.DiGraph),
+                'is_connected': nx.is_connected(self.graph) if isinstance(self.graph, nx.Graph) 
+                               else nx.is_strongly_connected(self.graph),
+                'density': nx.density(self.graph)
+            },
+            'metrics': self.metrics,
+            'communities': self.communities,
+            'critical_nodes': GraphAnalyzer.find_critical_nodes(self.graph)
+        }
+        
+        if filepath:
+            with open(filepath, 'w') as f:
+                json.dump(analysis, f, indent=2, default=str)
+            print(f"✅ Analysis exported to {filepath}")
+        
+        return analysis
+    
+    def compare_with(self, other_graph: 'EnhancedGraphVisualizer') -> Dict:
+        """Compare two graphs."""
+        comparison = {
+            'size_comparison': {
+                'graph1_nodes': len(self.graph.nodes()),
+                'graph2_nodes': len(other_graph.graph.nodes()),
+                'graph1_edges': len(self.graph.edges()),
+                '
