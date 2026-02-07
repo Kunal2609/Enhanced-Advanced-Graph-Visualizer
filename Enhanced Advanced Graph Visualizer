@@ -739,6 +739,129 @@ class EnhancedGraphVisualizer:
             print(f"✅ Analysis exported to {filepath}")
         
         return analysis
+
+    def load_fitrainer_project_graph(self) -> 'EnhancedGraphVisualizer':
+        """Load a curated project overview graph for the Fitrainer concept."""
+        literature = [
+            {
+                'id': 'Pose Estimation for Fitness Coaching (IEEE Access, 2021)',
+                'summary': (
+                    'Computer-vision pose estimation to detect improper exercise form '
+                    'and reduce injury risk; highlights real-world accuracy limits.'
+                ),
+                'link': 'https://ieeexplore.ieee.org/document/9444834'
+            },
+            {
+                'id': 'Wearable Sensor Fitness Recommendations (Sensors, 2020)',
+                'summary': (
+                    'Personalized recommendations driven by wearable signals like heart '
+                    'rate and motion; addresses limits of generic plans.'
+                ),
+                'link': 'https://www.mdpi.com/1424-8220/20/6/1712'
+            },
+            {
+                'id': 'Real-Time CV Feedback for Exercise (ACM MM, 2019)',
+                'summary': (
+                    'Systems that deliver instant feedback on exercise posture; notes '
+                    'gaps in latency, robustness, and interpretability.'
+                ),
+                'link': 'https://dl.acm.org/doi/10.1145/3343031.3350956'
+            },
+            {
+                'id': 'Human-in-the-Loop Rehab ML (IEEE TNSRE, 2022)',
+                'summary': (
+                    'Adaptive feedback that improves with user performance and recovery; '
+                    'informs rehabilitation and difficulty planning.'
+                ),
+                'link': 'https://ieeexplore.ieee.org/document/9756437'
+            },
+            {
+                'id': 'Computer Vision in Robotics & Physical AI (ARCRAS, 2023)',
+                'summary': (
+                    'Vision-driven systems enabling safe, real-time interaction; aligns '
+                    'with future human-machine training.'
+                ),
+                'link': 'https://www.annualreviews.org/doi/10.1146/annurev-control-071821-100225'
+            },
+            {
+                'id': 'Vision-Based RL for Physical Skills (Nature MI, 2020)',
+                'summary': (
+                    'Robots learning physical tasks with visual perception and RL; '
+                    'grounding for adaptive training logic.'
+                ),
+                'link': 'https://www.nature.com/articles/s42256-020-00205-2'
+            }
+        ]
+
+        node_attributes = {
+            'Fitrainer': {
+                'type': 'solution',
+                'summary': (
+                    'Adaptive AI-powered personal training platform delivering real-time, '
+                    'personalized, and scientifically grounded guidance.'
+                )
+            },
+            'Problem Statement': {
+                'type': 'context',
+                'summary': (
+                    'Users lack personalized, real-time, and safe guidance, leading to '
+                    'inconsistent results and higher injury risk.'
+                )
+            },
+            'Abstract': {
+                'type': 'overview',
+                'summary': (
+                    'Holistic system combining vision-based posture analysis, simulated '
+                    'physiological signals, and dynamic profiling.'
+                )
+            },
+            'Core Capabilities': {
+                'type': 'feature',
+                'summary': 'Real-time form feedback, adaptive plans, progress tracking, and motivation.'
+            },
+            'MVP Constraints': {
+                'type': 'implementation',
+                'summary': (
+                    'Rule-based intelligence with agent-inspired architecture for future AI upgrades.'
+                )
+            },
+            'Data Privacy & Usability': {
+                'type': 'principle',
+                'summary': 'Strong emphasis on privacy, usability, and cost efficiency.'
+            },
+            'Cross-Domain Potential': {
+                'type': 'impact',
+                'summary': (
+                    'Applicable to rehabilitation, sports coaching, education, industrial training, '
+                    'and robotics.'
+                )
+            },
+            'Literature Survey': {
+                'type': 'evidence',
+                'summary': 'Research foundations supporting Fitrainer capabilities and roadmap.'
+            }
+        }
+
+        edges = [
+            ('Problem Statement', 'Fitrainer', 1, {'relation': 'motivates'}),
+            ('Abstract', 'Fitrainer', 1, {'relation': 'describes'}),
+            ('Fitrainer', 'Core Capabilities', 1, {'relation': 'delivers'}),
+            ('Fitrainer', 'MVP Constraints', 1, {'relation': 'implemented_as'}),
+            ('Fitrainer', 'Data Privacy & Usability', 1, {'relation': 'prioritizes'}),
+            ('Fitrainer', 'Cross-Domain Potential', 1, {'relation': 'enables'}),
+            ('Literature Survey', 'Fitrainer', 1, {'relation': 'supports'})
+        ]
+
+        for entry in literature:
+            node_attributes[entry['id']] = {
+                'type': 'reference',
+                'summary': entry['summary'],
+                'link': entry['link']
+            }
+            edges.append(('Literature Survey', entry['id'], 1, {'relation': 'cites'}))
+
+        self.load_edges(edges, directed=True, node_attributes=node_attributes)
+        return self
     
     def compare_with(self, other_graph: 'EnhancedGraphVisualizer') -> Dict:
         """Compare two graphs."""
@@ -747,4 +870,36 @@ class EnhancedGraphVisualizer:
                 'graph1_nodes': len(self.graph.nodes()),
                 'graph2_nodes': len(other_graph.graph.nodes()),
                 'graph1_edges': len(self.graph.edges()),
-                '
+                'graph2_edges': len(other_graph.graph.edges())
+            },
+            'density_comparison': {
+                'graph1_density': nx.density(self.graph),
+                'graph2_density': nx.density(other_graph.graph)
+            },
+            'avg_degree_comparison': {
+                'graph1_avg_degree': (
+                    sum(dict(self.graph.degree()).values()) / len(self.graph.nodes())
+                    if len(self.graph.nodes()) > 0 else 0
+                ),
+                'graph2_avg_degree': (
+                    sum(dict(other_graph.graph.degree()).values()) / len(other_graph.graph.nodes())
+                    if len(other_graph.graph.nodes()) > 0 else 0
+                )
+            }
+        }
+
+        if isinstance(self.graph, nx.Graph) and len(self.graph.nodes()) > 0:
+            comparison['connectivity'] = {
+                'graph1_connected': nx.is_connected(self.graph),
+                'graph2_connected': (
+                    nx.is_connected(other_graph.graph)
+                    if isinstance(other_graph.graph, nx.Graph) else None
+                )
+            }
+        else:
+            comparison['connectivity'] = {
+                'graph1_connected': None,
+                'graph2_connected': None
+            }
+
+        return comparison
